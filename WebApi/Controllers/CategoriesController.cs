@@ -1,65 +1,82 @@
 using Application.DTOs;
 using Application.Interfaces;
 using Application.Responses;
+using Domain.Filters;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace WebAPI.Controllers;
 
 [ApiController]
+[Authorize]
 [Route("api/[controller]")]
 public class CategoriesController(
     ICategoryService categoryService,
     ILogger<CategoriesController> logger) : ControllerBase
 {
-    private ICategoryService service = categoryService;
-    private ILogger<CategoriesController> _logger = logger;
+    private readonly ICategoryService _service = categoryService;
+    private readonly ILogger<CategoriesController> _logger = logger;
 
     [HttpPost]
-    public async Task<ApiResponse<bool>> AddCategory(CreateCategoryDto dto)
+    public async Task<IActionResult> AddCategory(CreateCategoryDto dto)
     {
-        _logger.LogInformation("POST api/Categories {date}", DateTime.Now);
-        return await service.AddCategoryAsync(dto);
+        _logger.LogInformation("POST api/Categories {date}", DateTime.UtcNow);
+        return ToActionResult(await _service.AddCategoryAsync(dto));
     }
 
     [HttpPut("{id:int}")]
-    public async Task<ApiResponse<bool>> UpdateCategory(int id, UpdateCategoryDto dto)
+    public async Task<IActionResult> UpdateCategory(int id, UpdateCategoryDto dto)
     {
-        _logger.LogInformation("PUT api/Categories/{id} {date}", id, DateTime.Now);
-        return await service.UpdateCategoryAsync(id, dto);
+        _logger.LogInformation("PUT api/Categories/{id} {date}", id, DateTime.UtcNow);
+        return ToActionResult(await _service.UpdateCategoryAsync(id, dto));
     }
 
+    [Authorize(Roles = "Admin")]
     [HttpDelete]
-    public async Task<ApiResponse<bool>> DeleteCategory(int id)
+    public async Task<IActionResult> DeleteCategory(int id)
     {
-        _logger.LogInformation("DELETE api/Categories?id={id} {date}", id, DateTime.Now);
-        return await service.DeleteCategoryAsync(id);
+        _logger.LogInformation("DELETE api/Categories?id={id} {date}", id, DateTime.UtcNow);
+        return ToActionResult(await _service.DeleteCategoryAsync(id));
+    }
+
+    [Authorize(Roles = "Admin")]
+    [HttpPatch("{id:int}/deactivate")]
+    public async Task<IActionResult> DeactivateCategory(int id)
+    {
+        _logger.LogInformation("PATCH api/Categories/{id}/deactivate {date}", id, DateTime.UtcNow);
+        return ToActionResult(await _service.DeactivateCategoryAsync(id));
     }
 
     [HttpGet("{id:int}")]
-    public async Task<ApiResponse<CategoryDto>> GetCategory(int id)
+    public async Task<IActionResult> GetCategory(int id)
     {
-        _logger.LogInformation("GET api/Categories/{id} {date}", id, DateTime.Now);
-        return await service.GetCategoryAsync(id);
+        _logger.LogInformation("GET api/Categories/{id} {date}", id, DateTime.UtcNow);
+        return ToActionResult(await _service.GetCategoryAsync(id));
     }
 
     [HttpGet]
-    public async Task<ApiResponse<List<CategoryDto>>> GetCategories()
+    public async Task<IActionResult> GetCategories([FromQuery] CategoryFilter filter)
     {
-        _logger.LogInformation("GET api/Categories {date}", DateTime.Now);
-        return await service.GetCategoriesAsync();
+        _logger.LogInformation("GET api/Categories {date}", DateTime.UtcNow);
+        return ToActionResult(await _service.GetCategoriesAsync(filter));
     }
 
     [HttpGet("amount")]
-    public async Task<ApiResponse<int>> GetAmountOfCategories()
+    public async Task<IActionResult> GetAmountOfCategories()
     {
-        _logger.LogInformation("GET api/Categories/amount {date}", DateTime.Now);
-        return await service.GetAmountOfCategoriesAsync();
+        _logger.LogInformation("GET api/Categories/amount {date}", DateTime.UtcNow);
+        return ToActionResult(await _service.GetAmountOfCategoriesAsync());
     }
 
     [HttpGet("categories-with-products")]
-    public async Task<ApiResponse<List<CategoryWithProducts>>> GetCategoriesWithProducts()
+    public async Task<IActionResult> GetCategoriesWithProducts()
     {
-        _logger.LogInformation("GET api/Categories/categories-with-products {date}", DateTime.Now);
-        return await service.GetCategoriesWithProductsAsync();
+        _logger.LogInformation("GET api/Categories/categories-with-products {date}", DateTime.UtcNow);
+        return ToActionResult(await _service.GetCategoriesWithProductsAsync());
+    }
+
+    private IActionResult ToActionResult<T>(ApiResponse<T> response)
+    {
+        return StatusCode((int)response.StatusCode, response);
     }
 }

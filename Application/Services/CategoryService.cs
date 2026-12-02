@@ -2,92 +2,115 @@ using System.Net;
 using Application.DTOs;
 using Application.Interfaces;
 using Application.Responses;
+using Domain.Filters;
 using Domain.Interfaces;
 using Domain.Models;
 
 namespace Application.Services;
 
-public class CategoryService(
-    ICategoryRepository categoryRepository
-    ) : ICategoryService
+public class CategoryService(ICategoryRepository categoryRepository) : ICategoryService
 {
-    private ICategoryRepository repository = categoryRepository;
+    private readonly ICategoryRepository _repository = categoryRepository;
+
     public async Task<ApiResponse<bool>> AddCategoryAsync(CreateCategoryDto dto)
     {
-        var category = new Category()
-        {
-            Name = dto.Name
-        };
-        var res = await repository.AddCategoryAsync(category);
-        return res==true
-        ? new ApiResponse<bool>(HttpStatusCode.OK, "Added!", res)
-        : new ApiResponse<bool>(HttpStatusCode.InternalServerError, "Not added.", res);
+        var category = new Category { Name = dto.Name.Trim() };
+        await _repository.AddCategoryAsync(category);
+        return ApiResponse<bool>.SuccessResponse(true, "Added!");
     }
 
     public async Task<ApiResponse<bool>> DeleteCategoryAsync(int id)
     {
-        var res = await repository.DeleteCategoryAsync(id);
-        return res==true
-        ? new ApiResponse<bool>(HttpStatusCode.OK, "Deleted!", res)
-        : new ApiResponse<bool>(HttpStatusCode.InternalServerError, "Not deleted.", res);
+        var deleted = await _repository.DeleteCategoryAsync(id);
+        return deleted
+            ? ApiResponse<bool>.SuccessResponse(true, "Deleted!")
+            : ApiResponse<bool>.FailureResponse("Category not found.", HttpStatusCode.NotFound);
     }
 
     public async Task<ApiResponse<CategoryDto>> GetCategoryAsync(int id)
     {
-        var category = await repository.GetCategoryAsync(id);
-        var res = new CategoryDto()
+        var category = await _repository.GetCategoryAsync(id);
+        if (category is null)
         {
-            Id = category.Id,
-            Name = category.Name
-        };
-        return new ApiResponse<CategoryDto>(HttpStatusCode.OK, "Category with given id.", res);
+            return ApiResponse<CategoryDto>.FailureResponse("Category not found.", HttpStatusCode.NotFound);
+        }
+
+        return ApiResponse<CategoryDto>.SuccessResponse(ToCategoryDto(category), "Category with given id.");
     }
 
-    public async Task<ApiResponse<List<CategoryDto>>> GetCategoriesAsync()
+    public async Task<ApiResponse<PagedResponse<CategoryDto>>> GetCategoriesAsync(CategoryFilter filter)
     {
-        var categories = await repository.GetCategoriesAsync();
-        var res = categories.Select(x=>new CategoryDto()
+        var categories = await _repository.GetCategoriesAsync(filter);
+        var response = new PagedResponse<CategoryDto>
         {
-            Id = x.Id,
-            Name = x.Name
-        }).ToList();
-        return new ApiResponse<List<CategoryDto>>(HttpStatusCode.OK, "List of categories.", res);
+            Items = categories.Items.Select(ToCategoryDto).ToList(),
+            PageNumber = categories.PageNumber,
+            PageSize = categories.PageSize,
+            TotalCount = categories.TotalCount,
+            TotalPages = categories.TotalPages
+        };
+
+        return ApiResponse<PagedResponse<CategoryDto>>.SuccessResponse(response, "List of categories.");
+    }
+
+    public async Task<ApiResponse<bool>> DeactivateCategoryAsync(int id)
+    {
+        var deactivated = await _repository.DeactivateCategoryAsync(id);
+        return deactivated
+            ? ApiResponse<bool>.SuccessResponse(true, "Category deactivated.")
+            : ApiResponse<bool>.FailureResponse("Category not found or already inactive.", HttpStatusCode.NotFound);
     }
 
     public async Task<ApiResponse<int>> GetAmountOfCategoriesAsync()
     {
-        var res = await repository.GetAmountOfCategoriesAsync();
-        return new ApiResponse<int>(HttpStatusCode.OK, "Amount of categories.", res);
+        var amount = await _repository.GetAmountOfCategoriesAsync();
+        return ApiResponse<int>.SuccessResponse(amount, "Amount of categories.");
     }
 
     public async Task<ApiResponse<List<CategoryWithProducts>>> GetCategoriesWithProductsAsync()
     {
-        var categories = await repository.GetCategoriesWithProductsAsync();
-        var res = categories.Select(x => new CategoryWithProducts()
+        var categories = await _repository.GetCategoriesWithProductsAsync();
+        var response = categories.Select(category => new CategoryWithProducts
         {
-            Id = x.Id,
-            Name = x.Name,
-            Products = x.Products.Select(p => new ProductDto()
+            Id = category.Id,
+            Name = category.Name,
+            IsActive = category.IsActive,
+            Products = category.Products.Select(product => new ProductDto
             {
-                Id = p.Id,
-                Name = p.Name,
-                Price = p.Price,
-                CategoryId = p.CategoryId
+                Id = product.Id,
+                Name = product.Name,
+                Price = product.Price,
+                CategoryId = product.CategoryId,
+                IsActive = product.IsActive
             }).ToList()
         }).ToList();
-        return new ApiResponse<List<CategoryWithProducts>>(HttpStatusCode.OK, "List of categories with products.", res);
+
+        return ApiResponse<List<CategoryWithProducts>>.SuccessResponse(
+            response,
+            "List of categories with products.");
     }
 
     public async Task<ApiResponse<bool>> UpdateCategoryAsync(int id, UpdateCategoryDto dto)
     {
-        var category = new Category()
+        var category = new Category
         {
             Id = id,
-            Name = dto.Name
+            Name = dto.Name.Trim()
         };
-        var res = await repository.UpdateCategoryAsync(category);
-        return res==true
-        ? new ApiResponse<bool>(HttpStatusCode.OK, "Updated!", res)
-        : new ApiResponse<bool>(HttpStatusCode.InternalServerError, "Not updated.", res);
+
+        var updated = await _repository.UpdateCategoryAsync(category);
+        return updated
+            ? ApiResponse<bool>.SuccessResponse(true, "Updated!")
+            : ApiResponse<bool>.FailureResponse("Category not found.", HttpStatusCode.NotFound);
+    }
+
+    private static CategoryDto ToCategoryDto(Category category)
+    {
+        return new CategoryDto
+        {
+            Id = category.Id,
+            Name = category.Name,
+            IsActive = category.IsActive
+        };
     }
 }
