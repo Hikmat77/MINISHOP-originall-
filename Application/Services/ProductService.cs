@@ -1,3 +1,5 @@
+using Microsoft.Extensions.Caching.Memory;
+using System.Text.Json;
 using System.Net;
 using Application.DTOs;
 using Application.Interfaces;
@@ -8,8 +10,9 @@ using Domain.Models;
 
 namespace Application.Services;
 
-public class ProductService(IProductRepository productRepository) : IProductService
+public class ProductService(IProductRepository productRepository, IMemoryCache memoryCache) : IProductService
 {
+    private readonly IMemoryCache _cache = memoryCache;
     private readonly IProductRepository _repository = productRepository;
 
     public async Task<ApiResponse<bool>> AddProductAsync(CreateProductDto dto)
@@ -22,12 +25,14 @@ public class ProductService(IProductRepository productRepository) : IProductServ
         };
 
         await _repository.AddProductAsync(product);
+        _cache.Remove(CacheKeys.Version);
         return ApiResponse<bool>.SuccessResponse(true, "Added!");
     }
 
     public async Task<ApiResponse<bool>> DeleteProductAsync(int id)
     {
         var deleted = await _repository.DeleteProductAsync(id);
+        _cache.Remove(CacheKeys.Version);
         return deleted
             ? ApiResponse<bool>.SuccessResponse(true, "Deleted!")
             : ApiResponse<bool>.FailureResponse("Product not found.", HttpStatusCode.NotFound);
@@ -46,10 +51,19 @@ public class ProductService(IProductRepository productRepository) : IProductServ
 
     public async Task<ApiResponse<PagedResponse<ProductDto>>> GetProductsAsync(ProductFilter filter)
     {
-        var products = await _repository.GetProductsAsync(filter);
-        return ApiResponse<PagedResponse<ProductDto>>.SuccessResponse(
-            ToPagedResponse(products),
-            "List of products.");
+        var version = _cache.GetOrCreate(CacheKeys.Version, _ => Guid.NewGuid());
+        var cacheKey = $"product:getproducts:{version}:" + JsonSerializer.Serialize(new { filter });
+
+        return (await _cache.GetOrCreateAsync(cacheKey, async entry =>
+        {
+            entry.SlidingExpiration = TimeSpan.FromMinutes(2);
+            entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(30);
+
+            var products = await _repository.GetProductsAsync(filter);
+            return ApiResponse<PagedResponse<ProductDto>>.SuccessResponse(
+                ToPagedResponse(products),
+                "List of products.");
+        }))!;
     }
 
     public async Task<ApiResponse<PagedResponse<ProductDto>>> GetProductsByCategoryAsync(
@@ -65,6 +79,7 @@ public class ProductService(IProductRepository productRepository) : IProductServ
     public async Task<ApiResponse<bool>> DeactivateProductAsync(int id)
     {
         var deactivated = await _repository.DeactivateProductAsync(id);
+        _cache.Remove(CacheKeys.Version);
         return deactivated
             ? ApiResponse<bool>.SuccessResponse(true, "Product deactivated.")
             : ApiResponse<bool>.FailureResponse("Product not found or already inactive.", HttpStatusCode.NotFound);
@@ -117,6 +132,7 @@ public class ProductService(IProductRepository productRepository) : IProductServ
         };
 
         var updated = await _repository.UpdateProductAsync(product);
+        _cache.Remove(CacheKeys.Version);
         return updated
             ? ApiResponse<bool>.SuccessResponse(true, "Updated!")
             : ApiResponse<bool>.FailureResponse("Product not found.", HttpStatusCode.NotFound);

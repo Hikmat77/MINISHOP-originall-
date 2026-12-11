@@ -1,3 +1,4 @@
+using Asp.Versioning;
 using Application.DTOs;
 using Application.Interfaces;
 using Application.Responses;
@@ -5,11 +6,12 @@ using Domain.Filters;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
-namespace WebAPI.Controllers;
+namespace WebAPI.Controllers.V2;
 
 [ApiController]
+[ApiVersion("2.0")]
 [Authorize]
-[Route("api/[controller]")]
+[Route("api/v{version:apiVersion}/[controller]")]
 public class CategoriesController(
     ICategoryService categoryService,
     ILogger<CategoriesController> logger) : ControllerBase

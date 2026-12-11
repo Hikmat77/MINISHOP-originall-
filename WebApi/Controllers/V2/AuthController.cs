@@ -1,3 +1,4 @@
+using Asp.Versioning;
 using System.Net;
 using Application.DTOs.Auth;
 using Application.Interfaces;
@@ -7,10 +8,11 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using WebAPI.Services;
 
-namespace WebAPI.Controllers;
+namespace WebAPI.Controllers.V2;
 
 [ApiController]
-[Route("auth")]
+[ApiVersion("2.0")]
+[Route("api/v{version:apiVersion}/auth")]
 public class AuthController(
     UserManager<AppUser> userManager,
     SignInManager<AppUser> signInManager,

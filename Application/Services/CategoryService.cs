@@ -1,3 +1,5 @@
+using Microsoft.Extensions.Caching.Memory;
+using System.Text.Json;
 using System.Net;
 using Application.DTOs;
 using Application.Interfaces;
@@ -8,20 +10,23 @@ using Domain.Models;
 
 namespace Application.Services;
 
-public class CategoryService(ICategoryRepository categoryRepository) : ICategoryService
+public class CategoryService(ICategoryRepository categoryRepository, IMemoryCache memoryCache) : ICategoryService
 {
+    private readonly IMemoryCache _cache = memoryCache;
     private readonly ICategoryRepository _repository = categoryRepository;
 
     public async Task<ApiResponse<bool>> AddCategoryAsync(CreateCategoryDto dto)
     {
         var category = new Category { Name = dto.Name.Trim() };
         await _repository.AddCategoryAsync(category);
+        _cache.Remove(CacheKeys.Version);
         return ApiResponse<bool>.SuccessResponse(true, "Added!");
     }
 
     public async Task<ApiResponse<bool>> DeleteCategoryAsync(int id)
     {
         var deleted = await _repository.DeleteCategoryAsync(id);
+        _cache.Remove(CacheKeys.Version);
         return deleted
             ? ApiResponse<bool>.SuccessResponse(true, "Deleted!")
             : ApiResponse<bool>.FailureResponse("Category not found.", HttpStatusCode.NotFound);
@@ -40,22 +45,32 @@ public class CategoryService(ICategoryRepository categoryRepository) : ICategory
 
     public async Task<ApiResponse<PagedResponse<CategoryDto>>> GetCategoriesAsync(CategoryFilter filter)
     {
-        var categories = await _repository.GetCategoriesAsync(filter);
-        var response = new PagedResponse<CategoryDto>
-        {
-            Items = categories.Items.Select(ToCategoryDto).ToList(),
-            PageNumber = categories.PageNumber,
-            PageSize = categories.PageSize,
-            TotalCount = categories.TotalCount,
-            TotalPages = categories.TotalPages
-        };
+        var version = _cache.GetOrCreate(CacheKeys.Version, _ => Guid.NewGuid());
+        var cacheKey = $"category:getcategories:{version}:" + JsonSerializer.Serialize(new { filter });
 
-        return ApiResponse<PagedResponse<CategoryDto>>.SuccessResponse(response, "List of categories.");
+        return (await _cache.GetOrCreateAsync(cacheKey, async entry =>
+        {
+            entry.SlidingExpiration = TimeSpan.FromMinutes(2);
+            entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(30);
+
+            var categories = await _repository.GetCategoriesAsync(filter);
+            var response = new PagedResponse<CategoryDto>
+            {
+                Items = categories.Items.Select(ToCategoryDto).ToList(),
+                PageNumber = categories.PageNumber,
+                PageSize = categories.PageSize,
+                TotalCount = categories.TotalCount,
+                TotalPages = categories.TotalPages
+            };
+
+            return ApiResponse<PagedResponse<CategoryDto>>.SuccessResponse(response, "List of categories.");
+        }))!;
     }
 
     public async Task<ApiResponse<bool>> DeactivateCategoryAsync(int id)
     {
         var deactivated = await _repository.DeactivateCategoryAsync(id);
+        _cache.Remove(CacheKeys.Version);
         return deactivated
             ? ApiResponse<bool>.SuccessResponse(true, "Category deactivated.")
             : ApiResponse<bool>.FailureResponse("Category not found or already inactive.", HttpStatusCode.NotFound);
@@ -99,6 +114,7 @@ public class CategoryService(ICategoryRepository categoryRepository) : ICategory
         };
 
         var updated = await _repository.UpdateCategoryAsync(category);
+        _cache.Remove(CacheKeys.Version);
         return updated
             ? ApiResponse<bool>.SuccessResponse(true, "Updated!")
             : ApiResponse<bool>.FailureResponse("Category not found.", HttpStatusCode.NotFound);
