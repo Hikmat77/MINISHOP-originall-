@@ -480,3 +480,8 @@ $RECYCLE.BIN/
 
 # Vim temporary swap files
 *.swp
+
+# Secrets / local config
+appsettings.json
+appsettings.*.json
+!appsettings.example.json
